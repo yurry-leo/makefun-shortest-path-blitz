@@ -25,17 +25,55 @@ Method:
 Indexing note (assumption, see README): node ids are taken as 0-based
 when the largest id is N-1, and as 1-based when the largest id is N
 (node 0 is then unused). The brief does not state the convention.
+
+I/O (per the competition rules, which override the brief): the harness
+places the case in /input/<id>.in and reads the answers from
+/output/<id>.out; stdin is closed and stdout is not read there. Locally
+the solver falls back to stdin/stdout when /input holds no .in file.
 """
 
+import glob
+import os
 import sys
 import heapq
 
 INF = float("inf")
 
 
+def _read_input():
+    """Read the test case: /input/<id>.in in the harness, else stdin.
+
+    Returns (raw_bytes, out_path or None). The harness places the case
+    in /input/<id>.in (the only file in /input) and reads the answers
+    from /output/<id>.out; stdin is closed and stdout is not read there.
+    Locally (no /input/*.in) stdin is used instead.
+    """
+    ins = sorted(glob.glob("/input/*.in"))
+    if ins:
+        with open(ins[0], "rb") as f:
+            raw = f.read()
+        stem = os.path.basename(ins[0])
+        if stem.endswith(".in"):
+            stem = stem[:-3]
+        return raw, "/output/" + stem + ".out"
+    return sys.stdin.buffer.read(), None
+
+
+def _write_out(text, out_path):
+    """Write answers to /output/<id>.out in the harness, else stdout."""
+    if out_path is not None:
+        os.makedirs("/output", exist_ok=True)
+        with open(out_path, "w") as f:
+            f.write(text + "\n" if text else "")
+    else:
+        sys.stdout.write(text)
+
+
 def solve() -> None:
-    data = list(map(int, sys.stdin.buffer.read().split()))
+    raw, out_path = _read_input()
+    data = list(map(int, raw.split()))
     if not data:
+        _write_out("", out_path)
         return
     N, M, Q = data[0], data[1], data[2]
     p = 3
@@ -79,6 +117,26 @@ def solve() -> None:
         ev[i] = v
         ew[i] = w
         head[u + 1] += 1
+    # dedupe parallel edges: keep the smallest weight per (u, v) pair.
+    # Fewer edges means a smaller CSR and less work in every Dijkstra run.
+    if M:
+        best_w = {}
+        for i in range(M):
+            u = eu[i]
+            if u < 0:
+                continue
+            key = (u, ev[i])
+            w = ew[i]
+            prev = best_w.get(key)
+            if prev is None or w < prev:
+                best_w[key] = w
+        eu = [u for (u, _v) in best_w]
+        ev = [v for (_u, v) in best_w]
+        ew = list(best_w.values())
+        M = len(eu)
+        head = [0] * (size + 1)
+        for u in eu:
+            head[u + 1] += 1
     # prefix sums -> head[i] is the start offset of node i
     s = 0
     for i in range(size):
@@ -115,7 +173,7 @@ def solve() -> None:
             lst.append((t_node, qi))
 
     if not by_src:
-        sys.stdout.write("\n".join(map(str, ans)))
+        _write_out("\n".join(map(str, ans)), out_path)
         return
 
     # ---- shared Dijkstra state (run-stamped, no clearing) --------------
@@ -273,7 +331,7 @@ def solve() -> None:
         else:
             dijkstra_forward(src, targets)
 
-    sys.stdout.write("\n".join(map(str, ans)))
+    _write_out("\n".join(map(str, ans)), out_path)
 
 
 if __name__ == "__main__":
